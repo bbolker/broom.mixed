@@ -33,6 +33,8 @@ jobs:
       R_REMOTES_NO_ERRORS_FROM_WARNINGS: true
       RSPM: ${{ matrix.config.rspm }}
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      JAGS_VERSION: 5.0.2
+      JAGS_PREFIX: /opt/jags5
 
     steps:
       - uses: actions/checkout@v6
@@ -42,27 +44,44 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-pandoc@v2
       ## rjags >= 5 needs JAGS 5, which Ubuntu doesn't package yet: build it
-      ## from source into /usr/local. pak still apt-installs the old 'jags'
-      ## package as a system requirement, so PKG_CONFIG_PATH makes rjags's
-      ## configure find the /usr/local copy first.
-      - name: Install JAGS 5 from source
+      ## from source into its own prefix (JAGS_PREFIX), which is cached
+      ## between runs. pak still apt-installs the old 'jags' package as a
+      ## system requirement, so PKG_CONFIG_PATH makes rjags's configure find
+      ## the JAGS 5 copy first.
+      - name: Prepare JAGS 5 directory
         if: runner.os == 'Linux'
-        env:
-          JAGS_VERSION: 5.0.2
         run: |
+          sudo mkdir -p "$JAGS_PREFIX"
+          sudo chown "$USER" "$JAGS_PREFIX"
+          ## runtime libraries, needed whether or not the build is cached
           sudo apt-get update
           sudo apt-get install -y gfortran libblas-dev liblapack-dev pkg-config
+      - name: Restore cached JAGS 5
+        if: runner.os == 'Linux'
+        id: jags-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.JAGS_PREFIX }}
+          key: jags-${{ env.JAGS_VERSION }}-${{ runner.os }}-${{ env.ImageOS }}-${{ runner.arch }}
+      - name: Build JAGS 5 from source
+        if: runner.os == 'Linux' && steps.jags-cache.outputs.cache-hit != 'true'
+        run: |
           curl -fsSL -o jags.tar.gz "https://sourceforge.net/projects/mcmc-jags/files/JAGS/5.x/Source/JAGS-${JAGS_VERSION}.tar.gz/download"
           tar xzf jags.tar.gz
           cd "JAGS-${JAGS_VERSION}"
-          ./configure --prefix=/usr/local
+          ./configure --prefix="$JAGS_PREFIX"
           make -j"$(nproc)"
-          sudo make install
-          sudo ldconfig
+          make install
           cd ..
           rm -rf "JAGS-${JAGS_VERSION}" jags.tar.gz
-          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig" >> "$GITHUB_ENV"
-          PKG_CONFIG_PATH=/usr/local/lib/pkgconfig pkg-config --modversion jags
+      - name: Make JAGS 5 visible to rjags
+        if: runner.os == 'Linux'
+        run: |
+          echo "$JAGS_PREFIX/lib" | sudo tee /etc/ld.so.conf.d/jags5.conf
+          sudo ldconfig
+          echo "PKG_CONFIG_PATH=$JAGS_PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "$JAGS_PREFIX/bin" >> "$GITHUB_PATH"
+          PKG_CONFIG_PATH="$JAGS_PREFIX/lib/pkgconfig" pkg-config --modversion jags
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck

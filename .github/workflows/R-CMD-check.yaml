@@ -43,6 +43,28 @@ jobs:
           extra-repositories: http://bbolker.github.io/drat
           use-public-rspm: true
       - uses: r-lib/actions/setup-pandoc@v2
+      ## rjags >= 5 needs JAGS 5, which Ubuntu doesn't package yet: build it
+      ## from source into /usr/local. pak still apt-installs the old 'jags'
+      ## package as a system requirement, so PKG_CONFIG_PATH makes rjags's
+      ## configure find the /usr/local copy first.
+      - name: Install JAGS 5 from source
+        if: runner.os == 'Linux'
+        env:
+          JAGS_VERSION: 5.0.2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran libblas-dev liblapack-dev pkg-config
+          curl -fsSL -o jags.tar.gz "https://sourceforge.net/projects/mcmc-jags/files/JAGS/5.x/Source/JAGS-${JAGS_VERSION}.tar.gz/download"
+          tar xzf jags.tar.gz
+          cd "JAGS-${JAGS_VERSION}"
+          ./configure --prefix=/usr/local
+          make -j"$(nproc)"
+          sudo make install
+          sudo ldconfig
+          cd ..
+          rm -rf "JAGS-${JAGS_VERSION}" jags.tar.gz
+          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig" >> "$GITHUB_ENV"
+          PKG_CONFIG_PATH=/usr/local/lib/pkgconfig pkg-config --modversion jags
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck

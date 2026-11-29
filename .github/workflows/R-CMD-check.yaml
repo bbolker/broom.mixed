@@ -53,6 +53,8 @@ jobs:
         run: |
           sudo mkdir -p "$JAGS_PREFIX"
           sudo chown "$USER" "$JAGS_PREFIX"
+          ## OS release for the cache key (e.g. ubuntu-26.04)
+          echo "JAGS_OS=$(. /etc/os-release && echo "${ID}-${VERSION_ID}")" >> "$GITHUB_ENV"
           ## runtime libraries, needed whether or not the build is cached
           sudo apt-get update
           sudo apt-get install -y gfortran libblas-dev liblapack-dev pkg-config
@@ -62,7 +64,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ env.JAGS_PREFIX }}
-          key: jags-${{ env.JAGS_VERSION }}-${{ runner.os }}-${{ env.ImageOS }}-${{ runner.arch }}
+          key: jags-${{ env.JAGS_VERSION }}-${{ env.JAGS_OS }}-${{ runner.arch }}
       - name: Build JAGS 5 from source
         if: runner.os == 'Linux' && steps.jags-cache.outputs.cache-hit != 'true'
         run: |

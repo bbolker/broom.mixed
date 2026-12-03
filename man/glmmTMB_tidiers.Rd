@@ -73,6 +73,10 @@ with columns (each prepended by a .) added. Included are the columns
   \item{.resid}{residuals}
   \item{.fixed}{predicted values with no random effects}
 
+By default, \code{augment()} retains the columns of the fitted model frame.
+These can include \code{(weights)} for observation weights and columns named
+for formula offsets, such as \code{offset(log(disp))}.
+
 \code{glance} returns one row with the columns
   \item{sigma}{the square root of the estimated residual variance}
   \item{logLik}{the data's log-likelihood under the model}

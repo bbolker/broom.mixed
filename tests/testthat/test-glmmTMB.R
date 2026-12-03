@@ -142,6 +142,60 @@ if (require(glmmTMB, quietly = TRUE)
       expect_equal(nrow(tidy(m)), 2L)
    })
 
+  test_that("tidy reports scalar residual dispersion without random effects", {
+    m <- glmmTMB(mpg ~ wt, data = mtcars, REML = TRUE)
+    limits <- as.numeric(confint(m, parm = "sigma", method = "Wald", estimate = FALSE))
+    expected <- tibble::tibble(
+      effect = "ran_pars", component = "cond", group = "Residual",
+      term = "sd__Observation", estimate = sigma(m),
+      conf.low = limits[1], conf.high = limits[2]
+    )
+    expect_equal(tidy(m, effects = "ran_pars", conf.int = TRUE), expected)
+
+    variance <- tidy(m, effects = "ran_pars", scales = "vcov", component = "cond",
+                     ran_prefix = c("variance", "covariance"), conf.int = TRUE)
+    expected$term <- "variance__Observation"
+    expected[c("estimate", "conf.low", "conf.high")] <- expected[c("estimate", "conf.low", "conf.high")]^2
+    expect_equal(variance, expected)
+    expect_equal(nrow(tidy(m, effects = "ran_pars", component = "zi")), 0L)
+  })
+
+  test_that("fixed-only residual profile and uniroot intervals use the reported scale", {
+    m <- glmmTMB(mpg ~ wt, data = mtcars)
+    ## Use the fitted link coefficient to accommodate glmmTMB's parameterization.
+    log_sigma_multiplier <- log(sigma(m)) / unname(glmmTMB::fixef(m)$disp)
+
+    for (method in c("profile", "uniroot")) {
+      raw <- as.numeric(confint(m, parm = "sigma", method = method, estimate = FALSE))
+      limits <- sort(exp(raw * log_sigma_multiplier))
+      sd <- tidy(m, effects = "ran_pars", conf.int = TRUE, conf.method = method)
+      variance <- tidy(m, effects = "ran_pars", scales = "vcov",
+                       conf.int = TRUE, conf.method = method)
+      expect_equal(c(sd[["conf.low"]], sd[["conf.high"]]), limits)
+      expect_equal(c(variance[["conf.low"]], variance[["conf.high"]]), limits^2)
+    }
+
+    epil2 <- get(data("epil2", package = "glmmTMB", envir = environment()))
+    gamma <- glmmTMB(y ~ trt, data = subset(epil2, y > 0), family = Gamma(link = "log"))
+    raw_gamma <- as.numeric(confint(gamma, parm = "sigma", method = "profile", estimate = FALSE))
+    td_gamma <- tidy(gamma, effects = "ran_pars", conf.int = TRUE, conf.method = "profile")
+    expect_equal(c(td_gamma[["conf.low"]], td_gamma[["conf.high"]]), exp(-rev(raw_gamma) / 2))
+  })
+
+  test_that("fixed-only models without estimated scalar dispersion omit the residual row", {
+    gaussian <- glmmTMB(mpg ~ wt, data = mtcars)
+    dispersion <- intersect(c("betadisp", "betad"), names(gaussian$fit$par))
+    models <- list(
+      glmmTMB(gear ~ wt, data = mtcars, family = poisson),
+      glmmTMB(mpg ~ wt, data = mtcars, dispformula = ~ hp),
+      glmmTMB(mpg ~ wt, data = mtcars, map = setNames(list(factor(NA)), dispersion)),
+      glmmTMB(mpg ~ wt, data = mtcars, dispformula = ~ 0)
+    )
+    for (m in models) {
+      expect_equal(nrow(tidy(m, effects = "ran_pars")), 0L)
+    }
+  })
+
   test_that("tidy reports dispersion for glmmTMB fits with an estimated scale parameter", {
       ## Families like Gamma (or nbinom2) have a genuinely estimated
       ## residual/dispersion parameter that VarCorr()'s per-component

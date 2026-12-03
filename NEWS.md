@@ -22,6 +22,8 @@
   Residual row/CI is reported when `dispformula` includes covariates or
   random effects, since `sigma()` is not a single well-defined scalar in
   that case
+- report estimated residual dispersion for `glmmTMB` fits without random
+  effects (GH #97)
 
 # CHANGES IN broom.mixed VERSION 0.2.9.6 (2024-10-15)
 

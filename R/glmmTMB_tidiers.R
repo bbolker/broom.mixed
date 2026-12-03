@@ -154,6 +154,7 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
   ss <- drop.missing(ss)
   ## FIXME: warn if !missing(component) and component includes
   ##  NULL terms
+  cond_requested <- "cond" %in% component
   component <- intersect(component, names(ss))
   if (length(component[!component %in% c("cond", "zi")]) > 0L) {
     stop("only works for conditional and (partly for) zero-inflation components")
@@ -217,8 +218,20 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     }
 
   }
-  if ("ran_pars" %in% effects &&
-    !all(sapply(VarCorr(x), is.null))) {
+  vc <- if ("ran_pars" %in% effects) VarCorr(x)
+  has_random_effects <- !all(vapply(vc, is.null, logical(1)))
+  dispersion_par <- integer()
+  if (!has_random_effects && cond_requested && isTRUE(attr(vc, "sc"))) {
+    disp_terms <- stats::terms(stats::getCall(x)$dispformula)
+    if (attr(disp_terms, "intercept") == 1L &&
+        length(attr(disp_terms, "term.labels")) == 0L &&
+        is.null(attr(disp_terms, "offset"))) {
+      dispersion_par <- which(names(x$fit$par) %in% c("betad", "betadisp"))
+    }
+  }
+  residual_only <- length(dispersion_par) == 1L && is.finite(sigma(x))
+
+  if (has_random_effects || residual_only) {
     ## FIXME: do something sensible about standard errors, confint
 
     if (is.null(scales)) {
@@ -232,10 +245,10 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     ## kluge for now ...
     vv <- list()
     mk_vcmm <- function(comp)  {
-        if (!is.null(vc <- VarCorr(x)[[comp]])) {
-            class(vc) <- "VarCorr.merMod"
+        if (!is.null(vc_comp <- vc[[comp]])) {
+            class(vc_comp) <- "VarCorr.merMod"
         }
-        return(vc)
+        return(vc_comp)
     }
 
     for (comp in c("cond", "zi", "disp")) {
@@ -290,8 +303,8 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     ## attribute (per component) describes glmmTMB's internal Cholesky
     ## parameterization, which is unscaled regardless of family, mirroring
     ## the lme4::glmer situation (see lme4 issue #935). The *overall*
-    ## VarCorr object's own "sc" attribute correctly flags whether sigma
-    ## is a real free parameter; add a matching Residual row when it's
+    ## VarCorr object's own "sc" attribute flags whether the family
+    ## uses dispersion; add a matching Residual row when it's
     ## missing so the dispersion estimate isn't silently dropped, and so
     ## the conf.int alignment below (which already computes a CI for
     ## "sigma") doesn't get truncated away.
@@ -310,9 +323,10 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     ## same not-really-comparable sigma(x) value -- strip it out too, so
     ## dispersion in that case is only reported (accurately) via
     ## component = "disp".
-    if ("cond" %in% component && !is.null(VarCorr(x)[["cond"]]) &&
-        isTRUE(attr(VarCorr(x), "sc"))) {
-      disp_trivial <- length(all.vars(stats::formula(x, component = "disp"))) == 0
+    if (residual_only || ("cond" %in% component && !is.null(vc[["cond"]]) &&
+                          isTRUE(attr(vc, "sc")))) {
+      disp_trivial <- residual_only ||
+        length(all.vars(stats::formula(x, component = "disp"))) == 0L
       is_cond_resid <- ret$component == "cond" & ret$group == "Residual"
       if (disp_trivial) {
         if (!any(is_cond_resid)) {
@@ -331,7 +345,39 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
       }
     }
 
-      if (conf.int) {
+    if (conf.int && residual_only) {
+      method <- tolower(conf.method)
+      ## Older glmmTMB versions select profile parameters by index.
+      parm <- if (method != "wald" && packageVersion("glmmTMB") < "1.0.0") {
+        dispersion_par
+      } else {
+        "sigma"
+      }
+      interval <- confint(x, parm = parm, method = method,
+                          level = conf.level, estimate = FALSE, ...)
+      limits <- as.numeric(interval)
+      if (method != "wald" || !identical(rownames(interval), "sigma")) {
+        ## Evaluate sigma() at the link-scale limits using a local copy.
+        to_sigma <- function(value) {
+          x$fit$par[dispersion_par] <- value
+          sigma(x)
+        }
+        limits <- vapply(limits, to_sigma, numeric(1))
+        if (isTRUE(to_sigma(0) > to_sigma(1))) {
+          limits <- rev(limits)
+        }
+      }
+      if (rscale == "vcov") {
+        if (isTRUE(limits[1] <= 0 && limits[2] >= 0)) {
+          limits <- c(0, max(abs(limits)))
+        } else if (isTRUE(limits[2] < 0)) {
+          limits <- rev(limits)
+        }
+        limits <- limits^2
+      }
+      ret$conf.low <- limits[1]
+      ret$conf.high <- limits[2]
+    } else if (conf.int) {
         thpar <- "theta_"
         if (utils::packageVersion("glmmTMB")<="0.2.2.0") {
              thpar <- which(names(x$obj$par)=="theta")

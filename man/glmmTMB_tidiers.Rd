@@ -47,10 +47,9 @@ or logistic) are not yet implemented, but may be in the future.}
 
 \item{...}{extra arguments (not used)}
 
-\item{data}{original data this was fitted on; if not given this will
-attempt to be reconstructed}
+\item{data}{Original data to augment. Defaults to \code{stats::model.frame(x)}.}
 
-\item{newdata}{new data to be used for prediction; optional}
+\item{newdata}{New data to augment with predictions.}
 }
 \value{
 All tidying methods return a \code{tibble}.
@@ -67,11 +66,14 @@ It contains the columns
   \item{statistic}{t- or Z-statistic (\code{NA} for modes)}
   \item{p.value}{P-value computed from t-statistic (may be missing/NA)}
 
-\code{augment} returns one row for each original observation,
-with columns (each prepended by a .) added. Included are the columns
+\code{augment} returns one row per observation in the model frame,
+supplied \code{data}, or supplied \code{newdata}. It retains the columns
+of that input. The default model frame can include columns such as
+\code{(weights)} for observation weights and \code{offset(log(disp))} for
+a formula offset. The added columns include
   \item{.fitted}{predicted values}
-  \item{.resid}{residuals}
-  \item{.fixed}{predicted values with no random effects}
+  \item{.se.fit}{standard errors of predicted values, when available}
+  \item{.resid}{residuals when augmenting the original data}
 
 \code{glance} returns one row with the columns
   \item{sigma}{the square root of the estimated residual variance}

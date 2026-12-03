@@ -403,15 +403,17 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
 #'
 #' @template augment_NAs
 #'
-#' @param data original data this was fitted on; if not given this will
-#' attempt to be reconstructed
-#' @param newdata new data to be used for prediction; optional
-
-#' @return \code{augment} returns one row for each original observation,
-#' with columns (each prepended by a .) added. Included are the columns
+#' @param data Original data to augment. Defaults to \code{stats::model.frame(x)}.
+#' @param newdata New data to augment with predictions.
+#'
+#' @return \code{augment} returns one row per observation in the model frame,
+#' supplied \code{data}, or supplied \code{newdata}. It retains the columns
+#' of that input. The default model frame can include columns such as
+#' \code{(weights)} for observation weights and \code{offset(log(disp))} for
+#' a formula offset. The added columns include
 #'   \item{.fitted}{predicted values}
-#'   \item{.resid}{residuals}
-#'   \item{.fixed}{predicted values with no random effects}
+#'   \item{.se.fit}{standard errors of predicted values, when available}
+#'   \item{.resid}{residuals when augmenting the original data}
 #'
 #' @export
 augment.glmmTMB <- function(x, data = stats::model.frame(x), newdata=NULL,

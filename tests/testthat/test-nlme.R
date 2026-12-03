@@ -43,6 +43,48 @@ if (suppressPackageStartupMessages(require(nlme, quietly = TRUE))) {
     expect_true(all(td_ci_95[["conf.high"]][1:11] > td_ci_25[["conf.high"]][1:11]))
   })
 
+  test_that("tidy reports covariance parameters for nested slopes", {
+    skip_if_not_installed("lme4")
+    nested_data <- transform(lme4::sleepstudy, Group = rep(LETTERS[1:10], each = 18))
+    nested_fit <- lme(Reaction ~ Days,
+      random = list(Subject = ~Days, Group = ~1), data = nested_data
+    )
+    intervals_by_group <- intervals(nested_fit, level = 0.8, which = "var-cov")$reStruct
+    # nlme lists the correlation after both standard deviations.
+    expected <- rbind(intervals_by_group$Subject[c(1L, 3L, 2L), ], intervals_by_group$Group)
+    estimates <- expected$est.
+    sdcor <- tidy(nested_fit, effects = "ran_pars", conf.int = TRUE, conf.level = 0.8)
+
+    expect_identical(sdcor$group, c(rep("Subject", 3), "Group", "Residual"))
+    expect_identical(
+      sdcor$term, c("sd_(Intercept)", "cor_Days.(Intercept)", "sd_Days", "sd_(Intercept)", "sd_Observation")
+    )
+    expect_equal(sdcor$estimate, c(estimates, sigma(nested_fit)), tolerance = 1e-8)
+    expect_equal(sdcor$conf.low[1:4], expected$lower, tolerance = 1e-8)
+    expect_equal(sdcor$conf.high[1:4], expected$upper, tolerance = 1e-8)
+
+    vcov_result <- tidy(nested_fit, effects = "ran_pars", scales = "vcov")
+    expected_vcov <- c(estimates[1]^2, prod(estimates[1:3]), estimates[3:4]^2, sigma(nested_fit)^2)
+    expect_identical(vcov_result$group, sdcor$group)
+    expect_identical(
+      vcov_result$term, c("var_(Intercept)", "cov_Days.(Intercept)", "var_Days", "var_(Intercept)", "var_Observation")
+    )
+    expect_equal(vcov_result$estimate, expected_vcov, tolerance = 1e-8)
+  })
+
+  test_that("tidy reports nested random intercepts with shared term names", {
+    nested_fit <- lme(score ~ Machine, random = ~1 | Worker / Machine, data = Machines)
+    result <- tidy(nested_fit, effects = "ran_pars", conf.int = TRUE)
+    intervals_by_group <- intervals(nested_fit, which = "var-cov")$reStruct
+    expected <- rbind(intervals_by_group$Worker, intervals_by_group$Machine)
+
+    expect_identical(result$group, c("Worker", "Machine", "Residual"))
+    expect_identical(result$term, c("sd_(Intercept)", "sd_(Intercept)", "sd_Observation"))
+    expect_equal(result$estimate, c(expected$est., sigma(nested_fit)), tolerance = 1e-8)
+    expect_equal(result$conf.low[1:2], expected$lower, tolerance = 1e-8)
+    expect_equal(result$conf.high[1:2], expected$upper, tolerance = 1e-8)
+  })
+
   test_that("tidy works on non-linear fits", {
     fm1 <- nlme(height ~ SSasymp(age, Asym, R0, lrc),
       data = Loblolly,

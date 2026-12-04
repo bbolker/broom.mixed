@@ -156,8 +156,8 @@ tidy.brmsfit <- function(x, parameters = NA,
   )
   prefs <- list(
       fixed = "b_", ran_vals = "r_",
-      ## no lookahead (doesn't work with grep[l])
-      ran_pars = c("sd_", "cor_", "sigma"),
+      ## Anchor residual sigma and allow a response suffix.
+      ran_pars = c("sd_", "cor_", "^sigma($|_)"),
       components = c("zi_", "disp_")
   )
   pref_RE <- mkRE(prefs[effects])

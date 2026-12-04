@@ -167,6 +167,14 @@ tidy.brmsfit <- function(x, parameters = NA,
     parameters <- pref_RE
   }
   samples_perchain <- brms::as_draws_array(x, parameters, regex = TRUE)
+  if (use_effects && !is.null(samples_perchain)) {
+    priors <- grep("^prior_", posterior::variables(samples_perchain), value = TRUE)
+    if (length(priors)) {
+      samples_perchain <- posterior::subset_draws(
+        samples_perchain, variable = priors, exclude = TRUE
+      )
+    }
+  }
   if (is.null(samples_perchain) || posterior::nvariables(samples_perchain) == 0) {
     stop("No parameter name matches the specified pattern.",
       call. = FALSE

@@ -2,6 +2,9 @@
 
 # CHANGES IN broom.mixed VERSION 0.2.9.7
 
+- `tidy.brmsfit()` classifies distributional sigma coefficients as
+  population-level effects (GH #138).
+
 - fixed `tidy.lme()` failing for structured random-effects covariance matrices,
   including `pdDiag`, when the number of covariance entries differs from the
   number of free parameters (GH #26)

@@ -27,6 +27,8 @@
   Residual row/CI is reported when `dispformula` includes covariates or
   random effects, since `sigma()` is not a single well-defined scalar in
   that case
+- report estimated residual dispersion for `glmmTMB` fits without random
+  effects (GH #97)
 
 - `tidy.brmsfit()` excludes saved prior draws from automatic effect selection
   and still allows explicit requests for prior parameters (GH #143).

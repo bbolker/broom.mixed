@@ -23,6 +23,9 @@
   random effects, since `sigma()` is not a single well-defined scalar in
   that case
 
+- `tidy.brmsfit()` excludes saved prior draws from automatic effect selection
+  and still allows explicit requests for prior parameters (GH #143).
+
 # CHANGES IN broom.mixed VERSION 0.2.9.6 (2024-10-15)
 
 - CRAN maintenance release

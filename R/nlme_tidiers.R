@@ -64,8 +64,11 @@
 #'   \item{term}{term being estimated}
 #'   \item{estimate}{estimated coefficient}
 #'   \item{estimated}{This column is only included if some parameters are fixed.
-#'     TRUE if the residual error is estimated and FALSE if the residual error
-#'     is fixed.}
+#'     TRUE for estimated parameters and FALSE for fixed parameters.}
+#'
+#' For an \code{lme} model with \code{varIdent} weights, \code{"ran_pars"} includes
+#' the residual standard deviation (\code{"sdcor"}) or variance (\code{"vcov"})
+#' in each stratum. The \code{level} column identifies the stratum.
 #'
 #' If \code{effects="fixed"}, \code{tidy} returns the columns
 #'   \item{term}{fixed term being estimated}
@@ -147,13 +150,6 @@ tidy.lme <- function(x, effects = c("var_model", "ran_pars", "fixed"),
         ret <- dplyr::tibble()
     } else {
         ret <- tidy_varcov(x, rscale = rscale, conf.int = conf.int, conf.level = conf.level)
-    }
-    if (attr(x$modelStruct, 'fixedSigma')) {
-      mask_residual <- ret$group == "Residual"
-      if (sum(mask_residual) != 1) {
-        stop("More than one residual estimate found, please report this as a bug") # nocov
-      }
-      ret$estimated <- !mask_residual
     }
     ret_list$ran_pars <- ret
   }
@@ -448,10 +444,30 @@ tidy_varcov <- function(x, rscale = "sdcor", conf.int = TRUE, conf.level = 0.95,
   }
 
   ret <- dplyr::bind_rows(lapply(vc_blocks, tidy_block), .id = "group")
-  ret <- tibble::add_row(
-    ret, group = "Residual", term = paste0(ran_prefix[1], "_Observation"),
-    estimate = if (rscale == "vcov") residual_sd^2 else residual_sd
+  var_struct <- x$modelStruct$varStruct
+  sd_ratios <- if (inherits(var_struct, "varIdent")) {
+    stats::coef(var_struct, unconstrained = FALSE, allCoef = TRUE)
+  }
+  observation_sd <- residual_sd
+  if (length(sd_ratios)) {
+    observation_sd <- residual_sd * unname(sd_ratios)
+  }
+  residual <- tibble::tibble(
+    group = "Residual", term = paste0(ran_prefix[1], "_Observation"),
+    estimate = if (rscale == "vcov") observation_sd^2 else observation_sd
   )
+  if (length(sd_ratios)) {
+    residual$level <- names(sd_ratios)
+  }
+  if (isTRUE(attr(x$modelStruct, "fixedSigma"))) {
+    ret$estimated <- TRUE
+    residual$estimated <- if (length(sd_ratios)) {
+      residual$level %in% names(stats::coef(var_struct, unconstrained = FALSE))
+    } else {
+      FALSE
+    }
+  }
+  ret <- dplyr::bind_rows(ret, residual)
   if (conf.int && rscale == "sdcor") {
     ii <- intervals(x, level = conf.level, which = "var-cov")$reStruct
     ci <- dplyr::bind_rows(lapply(ii, function(z) {

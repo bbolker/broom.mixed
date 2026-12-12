@@ -83,3 +83,17 @@ test_that("fixed sigma preserves estimation flags for varIdent strata", {
     expect_setequal(residuals$level, levels(orthodont$age_level))
     expect_identical(residuals$estimated, !residuals$level %in% c(reference, "14"))
 })
+
+test_that("single-stratum varIdent retains the common residual row", {
+    orthodont <- transform(nlme::Orthodont, stratum = "A")
+    fit <- nlme::lme(distance ~ age, data = orthodont, random = ~ 1 | Subject,
+                     weights = nlme::varIdent(form = ~ 1 | stratum),
+                     control = nlme::lmeControl(sigma = 2))
+    expect_s3_class(fit$modelStruct$varStruct, "varIdent")
+
+    tidied <- tidy(fit, effects = "ran_pars")
+    residual <- tidied[tidied$group == "Residual", ]
+    expect_identical(residual$term, "sd_Observation")
+    expect_equal(residual$estimate, sigma(fit))
+    expect_identical(residual$estimated, FALSE)
+})

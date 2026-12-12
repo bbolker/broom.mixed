@@ -445,23 +445,27 @@ tidy_varcov <- function(x, rscale = "sdcor", conf.int = TRUE, conf.level = 0.95,
 
   ret <- dplyr::bind_rows(lapply(vc_blocks, tidy_block), .id = "group")
   var_struct <- x$modelStruct$varStruct
-  sd_ratios <- if (inherits(var_struct, "varIdent")) {
-    stats::coef(var_struct, unconstrained = FALSE, allCoef = TRUE)
+  var_ident <- inherits(var_struct, "varIdent")
+  if (var_ident) {
+    sd_ratios <- stats::coef(var_struct, unconstrained = FALSE, allCoef = TRUE)
   }
+  ## A single-stratum varIdent fit can have no variance ratios.
+  has_sd_ratios <- var_ident && length(sd_ratios) > 0L
   observation_sd <- residual_sd
-  if (length(sd_ratios)) {
+  if (has_sd_ratios) {
     observation_sd <- residual_sd * unname(sd_ratios)
   }
   residual <- tibble::tibble(
     group = "Residual", term = paste0(ran_prefix[1], "_Observation"),
     estimate = if (rscale == "vcov") observation_sd^2 else observation_sd
   )
-  if (length(sd_ratios)) {
+  if (has_sd_ratios) {
     residual$level <- names(sd_ratios)
   }
+  ## Fits from older nlme versions can omit the fixedSigma attribute.
   if (isTRUE(attr(x$modelStruct, "fixedSigma"))) {
     ret$estimated <- TRUE
-    residual$estimated <- if (length(sd_ratios)) {
+    residual$estimated <- if (has_sd_ratios) {
       residual$level %in% names(stats::coef(var_struct, unconstrained = FALSE))
     } else {
       FALSE

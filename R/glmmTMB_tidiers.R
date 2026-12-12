@@ -64,11 +64,14 @@ NULL
 #' @inheritParams lme4_tidiers
 #' @param effects A character vector including one or more of "fixed" (fixed-effect parameters), "ran_pars" (variances and covariances or standard deviations and correlations of random effect terms) or "ran_vals" (conditional modes/BLUPs/latent variable estimates)
 #' @param component Use \code{cond} for the conditional model, \code{zi} for the
-#'   zero-inflation model, or \code{disp} for dispersion-model fixed effects.
+#'   zero-inflation model, or \code{disp} for the dispersion model.
 #' @param conf.int whether to include a confidence interval
 #' @param conf.level confidence level for CI
 #' @param conf.method method for computing confidence intervals (see \code{\link[lme4]{confint.merMod}})
-#' @param scales scales on which to report the variables: for random effects, the choices are \sQuote{"sdcor"} (standard deviations and correlations: the default if \code{scales} is \code{NULL}) or \sQuote{"varcov"} (variances and covariances). \code{NA} means no transformation, appropriate e.g. for fixed effects; inverse-link transformations (exponentiation
+#'   Dispersion random parameters require Wald intervals and glmmTMB 1.1.11 or
+#'   later. If these parameters are included on the \code{vcov} scale, variance
+#'   intervals are reported and covariance intervals are missing.
+#' @param scales scales on which to report the variables: for random effects, the choices are \sQuote{"sdcor"} (standard deviations and correlations: the default if \code{scales} is \code{NULL}) or \sQuote{"vcov"} (variances and covariances). \code{NA} means no transformation, appropriate e.g. for fixed effects; inverse-link transformations (exponentiation
 #' or logistic) are not yet implemented, but may be in the future.
 #' @param ran_prefix a length-2 character vector specifying the strings to use as prefixes for self- (variance/standard deviation) and cross- (covariance/correlation) random effects terms
 #'
@@ -114,6 +117,15 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
                          exponentiate = FALSE,
                          ...) {
 
+    select_interval_components <- function(intervals, components) {
+        ## glmmTMB prefixes theta_ names only when multiple components
+        ## have random effects.
+        interval_names <- rownames(intervals)
+        if (!any(grepl("^(cond|zi|disp)\\.", interval_names))) return(intervals)
+        pattern <- sprintf("^(%s)\\.", paste(components, collapse = "|"))
+        intervals[grepl(pattern, interval_names), , drop = FALSE]
+    }
+
     safe_confint <- function(..., s_component = NULL) {
         args <- list(...)
         pkgver <- packageVersion("glmmTMB")
@@ -124,22 +136,7 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
             args <- c(args, list(include_mapped = TRUE))
         }
         res <- do.call(confint, args)
-        if (!is.null(s_component) && nrow(res) > 0) {
-            ## glmmTMB only prefixes theta_ CI row names with "<component>."
-            ## (e.g. "cond.Std.Dev.(Intercept)|Subject") when the returned
-            ## parameters span more than one of cond/zi/disp; if only one
-            ## component has random effects, row names are left unprefixed
-            ## (e.g. "Std.Dev.(Intercept)|Subject"). A plain "^(cond|zi)"
-            ## regex silently matches nothing at all in the common
-            ## (single-component) case, dropping every CI row. Only filter
-            ## by prefix when at least one row actually has one.
-            all_comps <- c("cond", "zi", "disp")
-            any_prefixed <- any(grepl(sprintf("^(%s)\\.", paste(all_comps, collapse = "|")), rownames(res)))
-            if (any_prefixed) {
-                re <- sprintf("^(%s)\\.", paste(s_component, collapse = "|"))
-                res <- res[grepl(re, rownames(res)), , drop = FALSE]
-            }
-        }
+        if (!is.null(s_component)) res <- select_interval_components(res, s_component)
         return(res)
     }
     ## FIXME:  cleanup
@@ -149,19 +146,8 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
   condsd <- condval <- grp <- grpvar <-
         term <- estimate <- .id <- level <- std.error <- . <- NULL
 
-  drop.missing <- function(x) x[vapply(x,length,numeric(1))>0]
-  ss <- stats::coef(summary(x))
-  ss <- drop.missing(ss)
-  ## FIXME: warn if !missing(component) and component includes
-  ##  NULL terms
+  component <- intersect(component, c("cond", "zi", "disp"))
   cond_requested <- "cond" %in% component
-  disp_only <- "disp" %in% component && !any(c("cond", "zi") %in% component)
-  component <- intersect(component, names(ss))
-  allowed_components <- c("cond", "zi", if ("fixed" %in% effects) "disp")
-  if (any(!component %in% allowed_components)) {
-    stop("dispersion-model tidying is available for fixed effects")
-  }
-  ss <- ss[component]
   effect_names <- c("ran_pars", "fixed", "ran_vals")
   if (!is.null(scales)) {
     if (length(scales) != length(effects)) {
@@ -178,8 +164,10 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
   ret_list <- list()
   if ("fixed" %in% effects) {
     # return tidied fixed effects rather than random
+    ss <- stats::coef(summary(x))
+    fixed_components <- intersect(component, names(ss)[lengths(ss) > 0L])
     ret <- lapply(
-      ss,
+      ss[fixed_components],
       function(x) {
         x %>%
           as.data.frame() %>%
@@ -190,7 +178,7 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     # p-values may or may not be included
     # HACK: use the columns from the conditional component, preserving previous behaviour
     if (conf.int) {
-        for (comp in component) {
+        for (comp in fixed_components) {
             if (comp == "disp") {
                 cifix <- dispersion_confint(x, ret[[comp]], tolower(conf.method),
                                             conf.level, ...)
@@ -216,7 +204,7 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     } ## conf.int
     ret_list$fixed <- bind_rows(ret, .id = "component")
 
-    if (exponentiate) {
+    if (exponentiate && nrow(ret_list$fixed) > 0L) {
       vv <- intersect(c("estimate", "conf.low", "conf.high"), names(ret_list$fixed))
       ret_list$fixed <- (ret_list$fixed
           %>% mutate_at(vars(vv), ~exp(.))
@@ -225,8 +213,6 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     }
 
   }
-  component <- setdiff(component, "disp")
-  if (disp_only) effects <- intersect(effects, "fixed")
   vc <- if ("ran_pars" %in% effects) VarCorr(x)
   has_random_effects <- !all(vapply(vc, is.null, logical(1)))
   dispersion_par <- integer()
@@ -256,6 +242,7 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     mk_vcmm <- function(comp)  {
         if (!is.null(vc_comp <- vc[[comp]])) {
             class(vc_comp) <- "VarCorr.merMod"
+            if (comp == "disp") attr(vc_comp, "useSc") <- FALSE
         }
         return(vc_comp)
     }
@@ -273,6 +260,19 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
         %>%
         mutate_if(., is.factor, as.character)
     )
+    dispersion_rows <- if (nrow(ret) > 0L) ret$component == "disp" else logical()
+    dispersion_ci <- conf.int && any(dispersion_rows)
+    if (dispersion_ci) {
+      if (tolower(conf.method) != "wald" || packageVersion("glmmTMB") < "1.1.11") {
+        stop("Dispersion random-parameter intervals require Wald and glmmTMB 1.1.11 or later.",
+             call. = FALSE)
+      }
+      native <- safe_confint(x, parm = "theta_", method = "Wald",
+                             level = conf.level, estimate = FALSE, ...)
+      dispersion_limits <- dispersion_random_wald_intervals(
+        native, ret[dispersion_rows, , drop = FALSE], rscale
+      )
+    }
     if (is.null(ran_prefix)) {
       ran_prefix <- switch(rscale,
         vcov = c("var", "cov"),
@@ -298,6 +298,9 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
           ret[c("component", "grp", "term", rscale)],
           ranpar_names
        )
+       if (dispersion_ci) {
+         ret[dispersion_rows, names(dispersion_limits)] <- dispersion_limits
+       }
     } else {
         ret <- dplyr::tibble(component=character(0),
                       group=character(0),
@@ -386,20 +389,26 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
       }
       ret$conf.low <- limits[1]
       ret$conf.high <- limits[2]
-    } else if (conf.int) {
-        thpar <- "theta_"
-        if (utils::packageVersion("glmmTMB")<="0.2.2.0") {
-             thpar <- which(names(x$obj$par)=="theta")
+    } else if (conf.int && any(ret$component != "disp")) {
+        ordinary_rows <- ret$component != "disp"
+        ordinary_components <- setdiff(component, "disp")
+        if (dispersion_ci) {
+            ciran_t <- select_interval_components(native, ordinary_components)
+        } else {
+            thpar <- "theta_"
+            if (utils::packageVersion("glmmTMB")<="0.2.2.0") {
+                 thpar <- which(names(x$obj$par)=="theta")
+            }
+            ciran_t <- safe_confint(x,
+                               ## for next glmmTMB (> 0.2.3) can be "theta_",
+                               parm = thpar,
+                               method = conf.method,
+                               level = conf.level,
+                               estimate = FALSE,
+                               ...,
+                               s_component = ordinary_components
+                               )
         }
-        ciran_t <- safe_confint(x,
-                          ## for next glmmTMB (> 0.2.3) can be "theta_",
-                          parm = thpar,
-                          method = conf.method,
-                          level = conf.level,
-                          estimate = FALSE,
-                          ...,
-                          s_component = component
-                          )
         ciran_s <- safe_confint(x,
                           parm = "sigma",
                           method = conf.method,
@@ -412,25 +421,27 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
           %>% setNames(c("conf.low", "conf.high"))
       )
       ## HACK: make sure that sigma is/is not included consistently??
-      ciran <- ciran[1:nrow(ret),]
-      ret <- bind_cols(ret, ciran)
+      ciran <- ciran[seq_len(sum(ordinary_rows)), ]
+      ret[ordinary_rows, names(ciran)] <- ciran
     }
     ret_list$ran_pars <- ret
   }
 
   if ("ran_vals" %in% effects) {
-    ## fix each group to be a tidy data frame
-
-      ret <- (ranef(x, condVar = TRUE)
-        %>% as.data.frame()
-        ## protect against R<4.x, stringsAsFactors=TRUE
-        %>% mutate_if(is.factor, as.character)
-        %>% dplyr::rename(
-                       group = grpvar, level = grp,
-                       estimate = condval, std.error = condsd
-                   )
-        %>% dplyr::mutate_if(is.factor, as.character)
-    )
+    re <- ranef(x, condVar = TRUE)
+    re[setdiff(names(re), component)] <- NULL
+    if (any(lengths(re) > 0L)) {
+      ret <- as.data.frame(re)
+      if (is.null(ret$condsd)) ret$condsd <- NA_real_
+      ret <- (ret
+        %>% dplyr::rename(group = grpvar, level = grp, estimate = condval,
+                          std.error = condsd)
+        %>% mutate_if(is.factor, as.character))
+    } else {
+      ret <- tibble(component = character(), group = character(),
+                    level = character(), term = character(),
+                    estimate = numeric(), std.error = numeric())
+    }
 
     if (conf.int) {
       if (conf.method != "Wald") {
@@ -452,6 +463,22 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
       %>% reorder_cols()
   )
   return(ret)
+}
+
+dispersion_random_wald_intervals <- function(intervals, parameters, scale) {
+  diagonal <- is.na(parameters$var2)
+  parameter_names <- ifelse(diagonal, paste0("Std.Dev.", parameters$var1),
+                            paste("Cor", parameters$var2, parameters$var1, sep = "."))
+  keys <- paste(parameter_names, parameters$grp, sep = "|")
+  if (any(grepl("^(cond|zi|disp)\\.", rownames(intervals)))) {
+    keys <- paste(parameters$component, keys, sep = ".")
+  }
+  limits <- intervals[match(keys, rownames(intervals)), , drop = FALSE]
+  if (scale == "vcov") {
+    limits[diagonal, ] <- limits[diagonal, , drop = FALSE]^2
+    limits[!diagonal, ] <- NA_real_
+  }
+  setNames(as.data.frame(limits), c("conf.low", "conf.high"))
 }
 
 dispersion_confint <- function(x, coefficients, method, level, ...) {

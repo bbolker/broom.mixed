@@ -81,6 +81,86 @@ if (require(glmmTMB, quietly = TRUE)
                  unname(profile))
   })
 
+  test_that("tidy reports dispersion random effects and their Wald intervals", {
+    skip_if_not_installed("glmmTMB", minimum_version = "1.1.11")
+    set.seed(174)
+    group <- factor(rep(seq_len(12L), each = 40L))
+    x <- rep(c(-1, 1), length.out = length(group))
+    mean_effect <- seq(-2, 2, length.out = nlevels(group))
+    dispersion_effect <- rep(c(-1.2, 0.8, -0.4, 1.3), length.out = nlevels(group))
+    sd <- exp((0.3 * x + dispersion_effect[group]) / 2)
+    y <- 0.7 * x + mean_effect[group] + rnorm(length(group), sd = sd)
+    data <- data.frame(y, x, group)
+    model <- glmmTMB(y ~ x + (1 | group), dispformula = ~ x + (1 | group), data = data)
+
+    parameters <- tidy(model, effects = "ran_pars", component = c("cond", "disp"),
+                       conf.int = TRUE, conf.level = 0.9)
+    expect_equal(parameters$component, c("cond", "disp"))
+    expect_equal(parameters$group, rep("group", 2))
+    expect_equal(parameters$estimate[2], sqrt(VarCorr(model)$disp$group[1L, 1L]))
+    native <- confint(model, parm = "theta_", level = 0.9, estimate = FALSE)
+    expect_equal(unname(as.matrix(parameters[c("conf.low", "conf.high")])), unname(native))
+    conditional <- tidy(model, effects = "ran_pars", component = "cond",
+                        conf.int = TRUE, conf.level = 0.9)
+    expect_equal(parameters[parameters$component == "cond", ], conditional)
+
+    modes <- tidy(model, effects = "ran_vals", component = "disp", conf.int = TRUE)
+    native_modes <- as.data.frame(ranef(model, condVar = TRUE))
+    native_modes <- native_modes[native_modes$component == "disp", ]
+    expect_equal(modes$level, as.character(native_modes$grp))
+    expect_equal(modes$component, native_modes$component)
+    expect_equal(modes$estimate, native_modes$condval)
+    expect_equal(modes$std.error, native_modes$condsd)
+    expect_equal(modes$conf.low, native_modes$condval - qnorm(0.975) * native_modes$condsd)
+    expect_equal(unique(tidy(model, effects = "ran_vals")$component), "cond")
+
+    no_disp_re <- update(model, dispformula = ~ x)
+    expect_warning(
+      empty <- tidy(no_disp_re, effects = "ran_pars", component = "disp", conf.int = TRUE),
+      NA
+    )
+    expect_equal(nrow(empty), 0L)
+    expect_equal(nrow(tidy(no_disp_re, effects = "ran_vals", component = "disp")), 0L)
+    expect_equal(nrow(tidy(no_disp_re, effects = "fixed", component = "disp")), 2L)
+
+    scalar_disp <- update(model, dispformula = ~ 1)
+    conditional <- tidy(scalar_disp, effects = "ran_pars", component = "cond", conf.int = TRUE)
+    expect_true("Residual" %in% conditional$group)
+    expect_equal(
+      tidy(scalar_disp, effects = "ran_pars", component = c("cond", "disp"), conf.int = TRUE),
+      conditional
+    )
+
+    slope <- seq(-0.9, 0.9, length.out = nlevels(group))
+    mean_slope <- rep(c(-1.1, 0.6, 0.8, 0.1), length.out = nlevels(group))
+    data$y <- (0.7 + mean_slope[group]) * x + mean_effect[group] +
+      rnorm(length(group), sd = sd * exp(slope[group] * x / 2))
+    data$Residual <- data$group
+    model <- update(model, y ~ x + (1 + x | group),
+                    dispformula = ~ x + (1 + x | Residual), data = data)
+    parameters <- tidy(model, effects = "ran_pars", component = "disp", conf.int = TRUE)
+    native <- confint(model, parm = "theta_", estimate = FALSE)
+    native <- native[c("disp.Std.Dev.(Intercept)|Residual", "disp.Std.Dev.x|Residual",
+                       "disp.Cor.x.(Intercept)|Residual"), , drop = FALSE]
+    expect_equal(parameters$group, rep("Residual", 3))
+    expect_equal(unname(as.matrix(parameters[c("conf.low", "conf.high")])), unname(native))
+
+    variance <- tidy(model, effects = "ran_pars", component = "disp", scales = "vcov",
+                     conf.int = TRUE)
+    expect_equal(unname(as.matrix(variance[c("conf.low", "conf.high")])),
+                 unname(rbind(native[1:2, ]^2, c(NA_real_, NA_real_))))
+    conditional <- tidy(model, effects = "ran_pars", component = "cond", scales = "vcov",
+                        conf.int = TRUE)
+    combined <- tidy(model, effects = "ran_pars", component = c("cond", "disp"),
+                     scales = "vcov", conf.int = TRUE)
+    expect_equal(combined[combined$component == "cond", ], conditional)
+    expect_error(
+      tidy(model, effects = "ran_pars", component = "disp", conf.int = TRUE,
+           conf.method = "profile"),
+      "Dispersion random-parameter intervals require Wald"
+    )
+  })
+
   test_that("profile intervals follow shared dispersion parameters", {
     skip_if_not_installed("glmmTMB", minimum_version = "1.1.8")
     salamanders <- get(data("Salamanders", package = "glmmTMB", envir = environment()))

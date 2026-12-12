@@ -58,6 +58,43 @@ if (require(glmmTMB, quietly = TRUE)
       expect_equal(tmpf(0.5),-0.7871105,tolerance=1e-4)
   })
 
+  test_that("tidy reports fixed dispersion coefficients and their intervals", {
+    salamanders <- get(data("Salamanders", package = "glmmTMB", envir = environment()))
+    model <- glmmTMB(count ~ cover + (1 | site), dispformula = ~ mined,
+                     family = nbinom2, data = salamanders)
+    coefficients <- coef(summary(model))$disp
+    tidied <- tidy(model, component = "disp", conf.int = TRUE)
+
+    expect_equal(tidied$term, rownames(coefficients))
+    expect_equal(tidied$effect, rep("fixed", nrow(coefficients)))
+    expect_equal(tidied$component, rep("disp", nrow(coefficients)))
+    expect_equal(tidied$estimate, unname(coefficients[, "Estimate"]))
+    expect_equal(tidied$std.error, unname(coefficients[, "Std. Error"]))
+    wald <- confint(model, component = "other", estimate = FALSE)
+    expect_equal(unname(as.matrix(tidied[c("conf.low", "conf.high")])), unname(wald))
+
+    profile <- confint(model, parm = colnames(vcov(model)$disp),
+                       method = "profile", estimate = FALSE)
+    tidied_profile <- tidy(model, effects = "fixed", component = "disp",
+                          conf.int = TRUE, conf.method = "profile")
+    expect_equal(unname(as.matrix(tidied_profile[c("conf.low", "conf.high")])),
+                 unname(profile))
+  })
+
+  test_that("profile intervals follow shared dispersion parameters", {
+    skip_if_not_installed("glmmTMB", minimum_version = "1.1.8")
+    salamanders <- get(data("Salamanders", package = "glmmTMB", envir = environment()))
+    model <- glmmTMB(count ~ cover + (1 | site), dispformula = ~ mined,
+                     family = nbinom2, data = salamanders)
+    dispersion <- intersect(c("betadisp", "betad"), names(model$fit$par))
+    model <- update(model, map = setNames(list(factor(c(1, 1))), dispersion))
+    reference <- confint(model, parm = colnames(vcov(model, include_nonest = FALSE)$disp),
+                         method = "profile", estimate = FALSE)
+    tidied <- tidy(model, component = "disp", conf.int = TRUE, conf.method = "profile")
+    expect_equal(tidied$conf.low, rep(unname(reference[1, 1]), 2))
+    expect_equal(tidied$conf.high, rep(unname(reference[1, 2]), 2))
+  })
+
   test_that("empty components are OK", {
       expect_equal(dim(tidy(zipm3, effects = "ran_pars", component = "zi")),
                    c(0,5))

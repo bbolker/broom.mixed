@@ -63,7 +63,8 @@ NULL
 #'
 #' @inheritParams lme4_tidiers
 #' @param effects A character vector including one or more of "fixed" (fixed-effect parameters), "ran_pars" (variances and covariances or standard deviations and correlations of random effect terms) or "ran_vals" (conditional modes/BLUPs/latent variable estimates)
-#' @param component which component to extract (e.g. \code{cond} for conditional effects (i.e., traditional fixed effects); \code{zi} for zero-inflation model; \code{disp} for dispersion model
+#' @param component Use \code{cond} for the conditional model, \code{zi} for the
+#'   zero-inflation model, or \code{disp} for dispersion-model fixed effects.
 #' @param conf.int whether to include a confidence interval
 #' @param conf.level confidence level for CI
 #' @param conf.method method for computing confidence intervals (see \code{\link[lme4]{confint.merMod}})
@@ -150,14 +151,15 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
 
   drop.missing <- function(x) x[vapply(x,length,numeric(1))>0]
   ss <- stats::coef(summary(x))
-  ## need 'disp' components?
   ss <- drop.missing(ss)
   ## FIXME: warn if !missing(component) and component includes
   ##  NULL terms
   cond_requested <- "cond" %in% component
+  disp_only <- "disp" %in% component && !any(c("cond", "zi") %in% component)
   component <- intersect(component, names(ss))
-  if (length(component[!component %in% c("cond", "zi")]) > 0L) {
-    stop("only works for conditional and (partly for) zero-inflation components")
+  allowed_components <- c("cond", "zi", if ("fixed" %in% effects) "disp")
+  if (any(!component %in% allowed_components)) {
+    stop("dispersion-model tidying is available for fixed effects")
   }
   ss <- ss[component]
   effect_names <- c("ran_pars", "fixed", "ran_vals")
@@ -189,7 +191,11 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     # HACK: use the columns from the conditional component, preserving previous behaviour
     if (conf.int) {
         for (comp in component) {
-            cifix <- safe_confint(x,
+            if (comp == "disp") {
+                cifix <- dispersion_confint(x, ret[[comp]], tolower(conf.method),
+                                            conf.level, ...)
+            } else {
+                cifix <- safe_confint(x,
                             method = tolower(conf.method),
                             level = conf.level,
                             component = comp,
@@ -198,9 +204,10 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
                             ## include random-effect parameters
                             ## as well, don't want those right now ...
                             parm = seq(nrow(ret[[comp]])),
-                            ...) %>%
-                as.data.frame(stringsAsFactors = FALSE) %>%
-                setNames(c("conf.low", "conf.high"))
+                            ...)
+            }
+            cifix <- setNames(as.data.frame(cifix, stringsAsFactors = FALSE),
+                              c("conf.low", "conf.high"))
             ret[[comp]] <- bind_cols(
                 ret[[comp]],
                 cifix
@@ -218,6 +225,8 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
     }
 
   }
+  component <- setdiff(component, "disp")
+  if (disp_only) effects <- intersect(effects, "fixed")
   vc <- if ("ran_pars" %in% effects) VarCorr(x)
   has_random_effects <- !all(vapply(vc, is.null, logical(1)))
   dispersion_par <- integer()
@@ -443,6 +452,36 @@ tidy.glmmTMB <- function(x, effects = c("ran_pars", "fixed"),
       %>% reorder_cols()
   )
   return(ret)
+}
+
+dispersion_confint <- function(x, coefficients, method, level, ...) {
+  if (method == "wald") {
+    margin <- qnorm((1 + level) / 2) * coefficients$std.error
+    return(cbind(coefficients$estimate - margin, coefficients$estimate + margin))
+  }
+
+  parameter_names <- colnames(stats::vcov(x)$disp)
+  if (packageVersion("glmmTMB") >= "1.1.8") {
+    estimable <- colnames(stats::vcov(x, include_nonest = FALSE)$disp)
+  } else {
+    estimable <- parameter_names[!is.na(coefficients$std.error)]
+  }
+  if (!length(estimable)) {
+    return(matrix(NA_real_, nrow = nrow(coefficients), ncol = 2L))
+  }
+  intervals <- confint(x, parm = estimable, method = method, level = level,
+                       estimate = FALSE, ...)
+
+  # A mapped coefficient can share another coefficient's profiled parameter.
+  map <- x$modelInfo$map$betadisp
+  if (is.null(map)) map <- x$modelInfo$map$betad
+  if (!is.null(map) && length(map) == length(parameter_names)) {
+    rows <- match(map, map[match(rownames(intervals), parameter_names)])
+    rows[is.na(map)] <- NA_integer_
+  } else {
+    rows <- match(parameter_names, rownames(intervals))
+  }
+  intervals[rows, , drop = FALSE]
 }
 
 #' @rdname glmmTMB_tidiers

@@ -2,6 +2,9 @@
 
 # CHANGES IN broom.mixed VERSION 0.2.9.7
 
+- `tidy.glmmTMB(component = "disp")` reports dispersion-model fixed effects
+  and confidence intervals (GH #107).
+
 - `tidy.brmsfit()` classifies distributional sigma coefficients as
   population-level effects (GH #138).
 

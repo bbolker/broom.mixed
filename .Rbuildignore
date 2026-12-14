@@ -13,6 +13,8 @@ run_examples
 revdep/
 revdep
 ^\.github$
+^AGENTS\.md$
+^CLAUDE\.md$
 pix/
 
 ^_pkgdown\.yml$

@@ -30,9 +30,10 @@
 
 \item{effects}{A character vector including one or more of "fixed" (fixed-effect parameters), "ran_pars" (variances and covariances or standard deviations and correlations of random effect terms) or "ran_vals" (conditional modes/BLUPs/latent variable estimates)}
 
-\item{component}{which component to extract (e.g. \code{cond} for conditional effects (i.e., traditional fixed effects); \code{zi} for zero-inflation model; \code{disp} for dispersion model}
+\item{component}{Use \code{cond} for the conditional model, \code{zi} for the
+zero-inflation model, or \code{disp} for the dispersion model.}
 
-\item{scales}{scales on which to report the variables: for random effects, the choices are \sQuote{"sdcor"} (standard deviations and correlations: the default if \code{scales} is \code{NULL}) or \sQuote{"varcov"} (variances and covariances). \code{NA} means no transformation, appropriate e.g. for fixed effects; inverse-link transformations (exponentiation
+\item{scales}{scales on which to report the variables: for random effects, the choices are \sQuote{"sdcor"} (standard deviations and correlations: the default if \code{scales} is \code{NULL}) or \sQuote{"vcov"} (variances and covariances). \code{NA} means no transformation, appropriate e.g. for fixed effects; inverse-link transformations (exponentiation
 or logistic) are not yet implemented, but may be in the future.}
 
 \item{ran_prefix}{a length-2 character vector specifying the strings to use as prefixes for self- (variance/standard deviation) and cross- (covariance/correlation) random effects terms}
@@ -41,7 +42,10 @@ or logistic) are not yet implemented, but may be in the future.}
 
 \item{conf.level}{confidence level for CI}
 
-\item{conf.method}{method for computing confidence intervals (see \code{\link[lme4]{confint.merMod}})}
+\item{conf.method}{method for computing confidence intervals (see \code{\link[lme4]{confint.merMod}})
+Dispersion random parameters require Wald intervals and glmmTMB 1.1.11 or
+later. If these parameters are included on the \code{vcov} scale, variance
+intervals are reported and covariance intervals are missing.}
 
 \item{exponentiate}{whether to exponentiate the fixed-effect coefficient estimates and confidence intervals (common for logistic regression); if \code{TRUE}, also scales the standard errors by the exponentiated coefficient, transforming them to the new scale}
 

@@ -9,6 +9,8 @@
   number of free parameters (GH #26)
 - added `tidy.lme()` support for random-effect parameters in nested
   models (GH #152)
+- `tidy.lme()` reports residual standard deviations or variances by stratum
+  for models with `varIdent` weights (GH #96).
 - `lme4` tidying with profile CIs now respects `scale = "vcov"` (GH #161, @richmaparker)
 - added `glance` method for `TMB` objects
 - changes for compatibility with `lme4` >= 2.0.0

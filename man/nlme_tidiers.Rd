@@ -58,8 +58,11 @@ random or fixed depending on the \code{effects} parameter. If
   \item{term}{term being estimated}
   \item{estimate}{estimated coefficient}
   \item{estimated}{This column is only included if some parameters are fixed.
-    TRUE if the residual error is estimated and FALSE if the residual error
-    is fixed.}
+    TRUE for estimated parameters and FALSE for fixed parameters.}
+
+For an \code{lme} model with \code{varIdent} weights, \code{"ran_pars"} includes
+the residual standard deviation (\code{"sdcor"}) or variance (\code{"vcov"})
+in each stratum. The \code{level} column identifies the stratum.
 
 If \code{effects="fixed"}, \code{tidy} returns the columns
   \item{term}{fixed term being estimated}

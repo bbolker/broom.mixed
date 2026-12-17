@@ -1,10 +1,9 @@
 
 
-# CHANGES IN broom.mixed VERSION 0.2.9.7
+# CHANGES IN broom.mixed VERSION 0.2.9.8
 
 - `tidy.brmsfit()` classifies distributional sigma coefficients as
   population-level effects (GH #138).
-
 - fixed `tidy.lme()` failing for structured random-effects covariance matrices,
   including `pdDiag`, when the number of covariance entries differs from the
   number of free parameters (GH #26)
@@ -12,7 +11,6 @@
   models (GH #152)
 - `tidy.lme()` reports residual standard deviations or variances by stratum
   for models with `varIdent` weights (GH #96).
-
 - `lme4` tidying with profile CIs now respects `scale = "vcov"` (GH #161, @richmaparker)
 - added `glance` method for `TMB` objects
 - changes for compatibility with `lme4` >= 2.0.0
@@ -31,9 +29,14 @@
   that case
 - report estimated residual dispersion for `glmmTMB` fits without random
   effects (GH #97)
-
 - `tidy.brmsfit()` excludes saved prior draws from automatic effect selection
   and still allows explicit requests for prior parameters (GH #143).
+
+# CHANGES IN broom.mixed VERSION 0.2.9.7 (2026-02-17)
+
+- `lme4` tidying with profile CIs now respects `scale = "vcov"` (GH #161, @richmaparker)
+- added `glance` method for `TMB` objects
+- changes for compatibility with `lme4` >= 2.0.0
 
 # CHANGES IN broom.mixed VERSION 0.2.9.6 (2024-10-15)
 

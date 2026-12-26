@@ -50,3 +50,50 @@ test_that("diagonal lme confidence intervals match nlme", {
         expect_true(all(is.na(td$conf.high[-sd_rows])))
     }
 })
+
+test_that("varIdent residuals report standard deviations and variances by stratum", {
+    fit <- nlme::lme(distance ~ age + Sex, data = nlme::Orthodont,
+                     random = ~ 1 | Subject, weights = nlme::varIdent(form = ~ 1 | Sex))
+    covariance <- nlme::getVarCov(fit, individual = c("M01", "F01"), type = "conditional")
+    variances <- c(Male = covariance[["M01"]][1, 1], Female = covariance[["F01"]][1, 1])
+
+    sdcor <- tidy(fit, effects = "ran_pars")
+    expect_identical(sdcor$group, c("Subject", "Residual", "Residual"))
+    expect_true(is.na(sdcor$level[1]))
+    residuals <- sdcor[sdcor$group == "Residual", ]
+    expect_setequal(residuals$level, names(variances))
+    expect_equal(residuals$term, rep("sd_Observation", 2))
+    expect_equal(residuals$estimate, unname(sqrt(variances[residuals$level])))
+
+    vcov <- tidy(fit, effects = "ran_pars", scales = "vcov")
+    residuals <- vcov[vcov$group == "Residual", ]
+    expect_equal(residuals$term, rep("var_Observation", 2))
+    expect_equal(residuals$estimate, unname(variances[residuals$level]))
+})
+
+test_that("fixed sigma preserves estimation flags for varIdent strata", {
+    orthodont <- transform(nlme::Orthodont, age_level = factor(age))
+    fit <- nlme::lme(distance ~ age, data = orthodont, random = ~ 1 | Subject,
+                     weights = nlme::varIdent(form = ~ 1 | age_level, fixed = c("14" = 1.25)),
+                     control = nlme::lmeControl(sigma = 2))
+    reference <- names(coef(fit$modelStruct$varStruct, unconstrained = FALSE, allCoef = TRUE))[1]
+    tidied <- tidy(fit, effects = "ran_pars")
+    residuals <- tidied[tidied$group == "Residual", ]
+    expect_true(tidied$estimated[tidied$group == "Subject"])
+    expect_setequal(residuals$level, levels(orthodont$age_level))
+    expect_identical(residuals$estimated, !residuals$level %in% c(reference, "14"))
+})
+
+test_that("single-stratum varIdent retains the common residual row", {
+    orthodont <- transform(nlme::Orthodont, stratum = "A")
+    fit <- nlme::lme(distance ~ age, data = orthodont, random = ~ 1 | Subject,
+                     weights = nlme::varIdent(form = ~ 1 | stratum),
+                     control = nlme::lmeControl(sigma = 2))
+    expect_s3_class(fit$modelStruct$varStruct, "varIdent")
+
+    tidied <- tidy(fit, effects = "ran_pars")
+    residual <- tidied[tidied$group == "Residual", ]
+    expect_identical(residual$term, "sd_Observation")
+    expect_equal(residual$estimate, sigma(fit))
+    expect_identical(residual$estimated, FALSE)
+})
